@@ -26,6 +26,9 @@ const LIB_NAME: &str = env!("CARGO_PKG_NAME");
 const DEFAULT_SESSION_NAME: &str = "MSKSASLDefaultSession";
 /// The default expiration time in seconds.
 const DEFAULT_EXPIRY_SECONDS: i64 = 900;
+/// Safety buffer: token TTL is shortened so it expires this many seconds before credentials.
+/// Gives the client time to refresh and get new credentials before they expire.
+const CREDENTIAL_EXPIRY_BUFFER_SECS: u64 = 30;
 /// The template for the Kafka endpoint URL
 macro_rules! ENDPOINT_URL_TEMPLATE {
     () => {
@@ -182,7 +185,9 @@ fn compute_ttl_secs(credentials: &Credentials) -> u64 {
             let now = SystemTime::now();
             let remaining = exp.duration_since(now).unwrap_or(Duration::ZERO);
             let remaining_secs = remaining.as_secs();
-            remaining_secs.min(max_secs).max(1)
+            // Shorten token TTL so it expires before credentials (buffer gives client time to refresh).
+            let ttl = remaining_secs.saturating_sub(CREDENTIAL_EXPIRY_BUFFER_SECS);
+            ttl.min(max_secs).max(1)
         }
         None => max_secs,
     }
